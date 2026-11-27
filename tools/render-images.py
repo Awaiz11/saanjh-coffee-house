@@ -21,7 +21,6 @@ ROOMS = [("window", False), ("reading", False), ("counter", False), ("counter", 
 
 SHOTS = (
     [{"name": f"menu-{i}", "kind": "dish", "id": i, "w": 600, "h": 600} for i in MENU]
-    + [{"name": f"cup-{n}", "kind": "cup", "p": p, "zoom": z, "w": 800, "h": 800} for n, p, z in (("side", 1, 1.14), ("top", 2, 1.17), ("beans", 3, 1.0))]
     + [{"name": f"room-{s}-{'evening' if e else 'day'}", "kind": "room", "spot": s, "evening": e, "w": 900, "h": 1100} for s, e in ROOMS]
     + [{"name": "room-all-evening", "kind": "room", "spot": "all", "evening": True, "zoom": 1.36, "w": 1400, "h": 1000},
        {"name": "pottery", "kind": "pottery", "w": 1000, "h": 900},

@@ -166,14 +166,13 @@
     if (scene && host) {
       host.appendChild(canvas);
       scene.enter();
-      onScroll(true);
-      draw(0.001);
     }
+    onScroll(true);
+    draw(0.001);
   }
 
   let busy = false;
   let queued = null;
-  let wanted = null; /* a dish picked on the home page */
   async function go(name) {
     if (busy) {
       queued = name;
@@ -181,10 +180,6 @@
     }
     if (name === current) return;
     busy = true;
-    if (sheet.open) {
-      pushed = false; /* already moving elsewhere: do not step back in history */
-      sheet.close();
-    }
     try {
       await cover();
       show(name);
@@ -199,8 +194,6 @@
       return;
     }
     $(`.page[data-page="${current}"] h1`).focus({ preventScroll: true });
-    if (current === 'menu' && wanted && narrow.matches) openSheet(wanted);
-    wanted = null;
   }
 
   window.addEventListener('hashchange', () => {
@@ -258,8 +251,7 @@
     last = now;
     const host = canvas.parentElement;
     if (document.hidden || !host) return;
-    const visible = sheet.contains(host) ? sheet.open : onScreen.get(host) !== false && !sheet.open;
-    if (!visible) return;
+    if (onScreen.get(host) === false) return;
     /* lower the resolution on devices that cannot keep up */
     if (raw < 0.5) {
       counted++;
@@ -304,51 +296,53 @@
     });
   });
 
-  /* ---------- scroll driven pages (wide screens) ---------- */
-  const middle = (el) => {
-    const r = el.getBoundingClientRect();
-    return r.top + window.scrollY + r.height / 2;
+  /* ---------- scroll stories (home and story) ----------
+     The screen holds still (.hold) while a tall track scrolls past it. How far along
+     the track you are picks the words on show and moves the 3D view. */
+  const tracks = {};
+  $$('.track').forEach((el) => {
+    tracks[el.dataset.track] = { el, hold: $('.hold', el), slides: $$('.slide', el), marks: $$('[data-go]', el), at: -1 };
+  });
+  const travel = (t) => t.el.offsetHeight - t.hold.offsetHeight;
+  const along = (t) => {
+    const run = travel(t);
+    if (run <= 0) return 0;
+    return clamp((header.offsetHeight - t.el.getBoundingClientRect().top) / run, 0, 1) * (t.slides.length - 1);
   };
-  const readingLine = () => window.scrollY + window.innerHeight * 0.52;
+
+  function turnTo(t, i) {
+    t.at = i;
+    t.el.dataset.at = i;
+    t.slides.forEach((s, n) => s.classList.toggle('is-on', n === i));
+    t.marks.forEach((m) => {
+      if (Number(m.dataset.go) === i) m.setAttribute('aria-current', 'step');
+      else m.removeAttribute('aria-current');
+    });
+  }
 
   function onScroll(snap) {
     header.classList.toggle('is-scrolled', window.scrollY > 8);
-    if (!scene) return;
-    if (current === 'home') {
-      /* on phones the cup stays put and the steps carry pictures instead */
-      if (narrow.matches) {
-        scene.setProgress(0);
-        return;
-      }
-      const marks = [$('.hero-copy'), ...$$('.page[data-page="home"] .step')].map(middle);
-      const line = readingLine();
-      let p = 0;
-      for (let i = 0; i < marks.length - 1; i++) {
-        if (line > marks[i]) p = i + clamp((line - marks[i]) / (marks[i + 1] - marks[i]), 0, 1);
-      }
-      if (window.scrollY < 4) p = 0;
-      scene.setProgress(p);
-    }
-    if (current === 'story') {
-      if (narrow.matches) {
-        setStoryStep(storyStep, snap === true);
-        return;
-      }
-      const line = readingLine();
-      let best = 0, gap = Infinity;
-      chapters.forEach((el, i) => {
-        const d = Math.abs(middle(el) - line);
-        if (d < gap) {
-          gap = d;
-          best = i;
-        }
-      });
-      if (window.scrollY < 4) best = 0;
-      setStoryStep(best, snap === true);
-    }
+    const t = tracks[current];
+    if (!t) return;
+    const pos = along(t);
+    const i = Math.round(pos);
+    const changed = i !== t.at || snap === true;
+    if (changed) turnTo(t, i);
+    if (current === 'home' && scenes.home) scenes.home.setProgress(pos, snap === true);
+    if (current === 'story' && changed) showStory(t.slides[i], i, snap === true);
   }
   window.addEventListener('scroll', () => onScroll(false), { passive: true });
   window.addEventListener('resize', () => onScroll(false));
+
+  /* jumping: the frame is held, so only the words and the view change */
+  Object.values(tracks).forEach((t) =>
+    t.marks.forEach((m) =>
+      m.addEventListener('click', () => {
+        const start = t.el.getBoundingClientRect().top + window.scrollY - header.offsetHeight;
+        const top = start + (travel(t) * Number(m.dataset.go)) / (t.slides.length - 1);
+        window.scrollTo({ top: Math.round(top), behavior: 'instant' });
+        onScroll(false);
+      })));
 
   /* ---------- menu page ---------- */
   const cards = $('#cards');
@@ -401,10 +395,9 @@
     const card = e.target.closest('.card');
     if (!card) return;
     const id = card.dataset.id;
-    if (narrow.matches) {
-      choose(id, false);
-      openSheet(id);
-    } else if (id === chosen) card.classList.toggle('is-flipped');
+    /* phones show the dish at the top of the screen, so the card does not need to flip */
+    if (narrow.matches) choose(id, false);
+    else if (id === chosen) card.classList.toggle('is-flipped');
     else choose(id);
   });
   $$('[data-tab]').forEach((t) =>
@@ -419,73 +412,17 @@
     const item = dish(link.dataset.item);
     pickGroup(item.group);
     choose(item.id, false);
-    wanted = item.id;
   });
   setups.menu = (s) => s.select(chosen, true);
   pickGroup('hot');
   choose(chosen, false);
 
-  /* ---------- the 3D sheet on phones ---------- */
-  const sheet = $('#sheet');
-  const sheetHost = $('.stage-canvas', sheet);
-  let pushed = false;
-
-  function openSheet(id) {
-    const item = dish(id);
-    $('#sheet-name').textContent = item.name;
-    $('#sheet-price').textContent = money(item.price);
-    $('#sheet-note').textContent = item.note;
-    if (!sheet.open) {
-      sheet.showModal();
-      document.documentElement.classList.add('sheet-open');
-      /* so that the phone's back button closes the sheet */
-      window.history.pushState({ sheet: true }, '');
-      pushed = true;
-    }
-    if (scene && current === 'menu') {
-      sheetHost.appendChild(canvas);
-      scene.enter();
-      scene.select(id);
-      draw(0.001);
-    }
-  }
-  sheet.addEventListener('close', () => {
-    document.documentElement.classList.remove('sheet-open');
-    if (current === 'menu') $('.page[data-page="menu"] .stage-canvas').appendChild(canvas);
-    if (pushed) {
-      pushed = false;
-      window.history.back();
-    }
-  });
-  $('#sheet-close').addEventListener('click', () => sheet.close());
-  sheet.addEventListener('click', (e) => {
-    if (e.target === sheet) sheet.close();
-  });
-  window.addEventListener('popstate', () => {
-    if (!sheet.open) return;
-    pushed = false;
-    sheet.close();
-  });
-
   /* ---------- story page ---------- */
-  const chapters = $$('.page[data-page="story"] .chapter');
-  const stepTabs = $$('.step-tabs button');
-  let storyStep = 0;
-  function setStoryStep(i, snap) {
-    storyStep = i;
-    if (scenes.story) scenes.story.setStep(i, snap === true);
-    chapters.forEach((el, n) => el.classList.toggle('is-active', n === i));
-    stepTabs.forEach((b, n) => b.setAttribute('aria-pressed', String(n === i)));
-    $('#story-label').textContent = chapters[i].dataset.label;
+  /* slide 0 is the title; slides 1 to 4 are the four steps of the 3D scene */
+  function showStory(slide, i, snap) {
+    if (scenes.story) scenes.story.setStep(Math.max(0, i - 1), snap);
+    $('#story-label').textContent = slide.dataset.label;
   }
-  stepTabs.forEach((b) => b.addEventListener('click', () => setStoryStep(Number(b.dataset.step))));
-  $$('.next-step').forEach((b) =>
-    b.addEventListener('click', () => {
-      setStoryStep(Number(b.dataset.step));
-      const top = $('.journey .stage-col').getBoundingClientRect().top + window.scrollY - header.offsetHeight - 4;
-      window.scrollTo({ top, behavior: glide() });
-      stepTabs[storyStep].focus({ preventScroll: true });
-    }));
 
   const slider = $('#roast');
   function temperature(v) {
@@ -650,8 +587,15 @@
   });
 
   /* ---------- start ---------- */
+  /* wide screens keep these beside the 3D; on phones they follow it, so the 3D scrolls away first */
+  const beside = [
+    [$('.counter'), $('.dishes .side'), $('.page[data-page="menu"]')],
+    [$('.before'), $('.booking .side'), $('.page[data-page="reserve"]')],
+  ];
+  const place = () => beside.forEach(([block, wide, phone]) => (narrow.matches ? phone : wide).appendChild(block));
+  place();
   narrow.addEventListener('change', () => {
-    if (sheet.open) sheet.close();
+    place();
     show(current);
   });
   show(fromHash() || 'home');

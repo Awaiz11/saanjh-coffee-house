@@ -94,15 +94,18 @@
     sc.puffs = steam(5);
 
     const keys = [
-      { target: [0, 1.02, 0], yaw: 0.46, pitch: 0.44, radius: 2.05, width: 2.1 },
-      { target: [0.06, 0.76, 0], yaw: -0.5, pitch: 0.15, radius: 1.22, width: 1.66 },
-      { target: [0, 1.05, 0], yaw: 0.0, pitch: 1.47, radius: 1.52, width: 1.52 },
-      { target: [0, 1.12, 0], yaw: 0.62, pitch: 0.42, radius: 2.5, width: 2.28 },
+      { target: [0, 1.02, 0], yaw: 0.46, pitch: 0.44, radius: 2.05, width: 2.1, near: 0.72 },
+      { target: [0.06, 0.76, 0], yaw: -0.5, pitch: 0.15, radius: 1.22, width: 1.66, near: 0.78 },
+      { target: [0, 1.05, 0], yaw: 0.0, pitch: 1.47, radius: 1.52, width: 1.52, near: 0.86 },
+      { target: [0, 1.12, 0], yaw: 0.62, pitch: 0.42, radius: 2.5, width: 2.28, near: 0.8 },
     ];
     let intro = 0;
     let progress = 0;
     let shown = 0;
-    sc.setProgress = (p) => { progress = p; };
+    sc.setProgress = (p, snap) => {
+      progress = p;
+      if (snap) shown = p;
+    };
     sc.enter = () => {
       intro = 0;
       sc.turn = 0;
@@ -116,13 +119,16 @@
       const i = clamp(Math.floor(shown), 0, keys.length - 2);
       const f = ease.inOut(smooth(0.12, 0.88, shown - i));
       const a = keys[i], b = keys[i + 1];
-      /* wide, short windows (phones) need headroom so no bean is cut off */
-      const room = 1 + clamp(((sc.aspect || 1) - 1.02) * 0.9, 0, 0.14);
+      const aspect = sc.aspect || 1;
+      /* wide, short windows need headroom so no bean is cut off */
+      const room = 1 + clamp((aspect - 1.02) * 0.9, 0, 0.14);
+      /* very wide ones (phones) come closer, so the cup stays big */
+      const close = lerp(1, lerp(a.near, b.near, f), clamp((aspect - 1.2) / 0.25, 0, 1));
       sc.camera.set({
         target: V.lerp(a.target, b.target, f),
         yaw: lerp(a.yaw, b.yaw, f),
         pitch: lerp(a.pitch, b.pitch, f),
-        radius: lerp(a.radius, b.radius, f) * room,
+        radius: lerp(a.radius, b.radius, f) * room * close,
         width: lerp(a.width, b.width, f),
       });
 

@@ -4,15 +4,19 @@ A five page 3D website for a fictional coffee house in Lahore. It is a concept p
 
 ## Pages
 
-- **Home**: a painted cup that turns as you scroll, house favourites, a day at the café, the pottery, beans on the shelf and common questions
+- **Home**: a painted cup the camera moves around as you scroll, house favourites, a day at the café, the pottery, beans on the shelf and common questions
 - **Menu**: ten drinks and bakes modelled in 3D, plus the rest of the counter as a price list
-- **Our story**: cherry, roast, grind and pour over, with a roast slider, grind picker, home brew guide and coffee words
+- **Our story**: cherry, roast, grind and pour over, one step at a time as you scroll, with a roast slider, grind picker, home brew guide and coffee words
 - **Gallery**: a 3D café you can look around, with day and evening light, and pictures of each corner
 - **Reserve**: a demo booking form where the table is laid for the number of guests
 
+## Scrolling and 3D
+
+On Home and Our story the screen holds still while you scroll: the words change and the 3D view moves with them, so there are no empty stretches to scroll past. The dots or step buttons jump straight to a part.
+
 ## On phones
 
-Phones get their own layout instead of a squeezed desktop one: a tab bar under the thumb, shelves you swipe, a menu list where a tap opens the dish in 3D, and a story that moves step by step with tabs.
+Phones get their own layout instead of a squeezed desktop one: a tab bar under the thumb, shelves you swipe, and the same scroll-driven 3D as on a laptop. On the menu and booking pages the 3D stays at the top of the screen while you choose.
 
 ## How it is built
 
