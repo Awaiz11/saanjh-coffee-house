@@ -11,6 +11,79 @@
   const narrow = window.matchMedia('(max-width: 899px)');
   const PAGES = ['home', 'menu', 'story', 'gallery', 'reserve'];
   const TITLES = { home: 'Saanjh Coffee House', menu: 'Menu, Saanjh Coffee House', story: 'Our story, Saanjh Coffee House', gallery: 'Gallery, Saanjh Coffee House', reserve: 'Reserve, Saanjh Coffee House' };
+  const glide = () => (calm.matches ? 'auto' : 'smooth');
+  const money = (n) => `${content.currency} ${n.toLocaleString('en-PK')}`;
+  const dish = (id) => content.menu.find((m) => m.id === id);
+
+  /* ---------- words that come from content.js ---------- */
+  const fill = (selector, rows, html) => { $(selector).innerHTML = rows.map(html).join(''); };
+
+  fill('#favourites', content.favourites.map(dish), (item) => `
+    <li><a class="fav" href="#menu" data-item="${item.id}">
+      <span class="frame"><img src="img/menu-${item.id}.webp" alt="" width="600" height="600" loading="lazy"></span>
+      <span class="fav-row"><span class="fav-name">${item.name}</span><span class="fav-price">${money(item.price)}</span></span>
+      <span class="fav-line">${item.note}</span>
+    </a></li>`);
+
+  fill('#day', content.day, (d) => `
+    <li>
+      <span class="frame sky-${d.sky}"><img src="img/${d.photo}.webp" alt="" width="900" height="1100" loading="lazy"></span>
+      <span class="day-time">${d.time}</span>
+      <h3>${d.title}</h3>
+      <p>${d.text}</p>
+    </li>`);
+
+  fill('#beans', content.beans, (b) => `
+    <li class="bean-item">
+      <div class="bean-top">
+        <img src="img/${b.photo}.webp" alt="" width="300" height="300" loading="lazy">
+        <div><h3>${b.name}</h3><p>${b.from}</p></div>
+      </div>
+      <p class="bean-notes">${b.notes}</p>
+      <div class="roast-bar" style="--level:${b.level}" aria-hidden="true"><i></i></div>
+      <p class="bean-meta"><span>${b.roast}</span><strong>250&nbsp;g, ${money(b.price)}</strong></p>
+      <p class="bean-best">Best for ${b.best.charAt(0).toLowerCase()}${b.best.slice(1)}.</p>
+    </li>`);
+
+  fill('#faq', content.faq, ([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`);
+
+  fill('#counter', content.counter, (g) => `
+    <div class="price-list">
+      <h3>${g.title}</h3>
+      <ul>${g.items.map(([name, price]) => `<li><span>${name}</span><i aria-hidden="true"></i><b>${money(price)}</b></li>`).join('')}</ul>
+    </div>`);
+
+  fill('#brew', content.brew, (m) => `
+    <li>
+      <h3>${m.method}</h3>
+      <dl>
+        <div><dt>Coffee</dt><dd>${m.coffee}</dd></div>
+        <div><dt>Water</dt><dd>${m.water}</dd></div>
+        <div><dt>Grind</dt><dd>${m.grind}</dd></div>
+        <div><dt>Time</dt><dd>${m.time}</dd></div>
+      </dl>
+    </li>`);
+
+  fill('#words', content.words, ([word, meaning]) => `<div><dt>${word}</dt><dd>${meaning}</dd></div>`);
+
+  /* open or closed, by the clock in Lahore */
+  const clock = (h) => `${((h + 11) % 12) + 1} ${h % 24 < 12 ? 'am' : 'pm'}`;
+  function openStatus() {
+    let hour = new Date().getHours();
+    try {
+      hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
+    } catch (err) {
+      /* very old browsers: fall back to the visitor's own clock */
+    }
+    const { open, close } = content.hours;
+    const isOpen = hour >= open && hour < close;
+    $$('[data-status]').forEach((el) => {
+      el.textContent = isOpen ? `Open now until ${clock(close)}` : `Closed now, opens ${clock(open)}`;
+      el.classList.toggle('is-closed', !isOpen);
+    });
+  }
+  openStatus();
+  setInterval(openStatus, 60000);
 
   /* ---------- 3D set up ---------- */
   const canvas = document.createElement('canvas');
@@ -72,6 +145,7 @@
   }
 
   /* ---------- router ---------- */
+  const header = $('.site-header');
   const fromHash = () => {
     const h = window.location.hash.slice(1);
     return PAGES.includes(h) ? h : null;
@@ -99,6 +173,7 @@
 
   let busy = false;
   let queued = null;
+  let wanted = null; /* a dish picked on the home page */
   async function go(name) {
     if (busy) {
       queued = name;
@@ -106,7 +181,10 @@
     }
     if (name === current) return;
     busy = true;
-    closeNav();
+    if (sheet.open) {
+      pushed = false; /* already moving elsewhere: do not step back in history */
+      sheet.close();
+    }
     try {
       await cover();
       show(name);
@@ -116,8 +194,13 @@
     }
     const next = queued;
     queued = null;
-    if (next && next !== current) go(next);
-    else $(`.page[data-page="${current}"] h1`).focus({ preventScroll: true });
+    if (next && next !== current) {
+      go(next);
+      return;
+    }
+    $(`.page[data-page="${current}"] h1`).focus({ preventScroll: true });
+    if (current === 'menu' && wanted && narrow.matches) openSheet(wanted);
+    wanted = null;
   }
 
   window.addEventListener('hashchange', () => {
@@ -130,28 +213,11 @@
     const name = link.getAttribute('href').slice(1);
     if (name === current) {
       e.preventDefault();
-      closeNav();
-      window.scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
+      window.scrollTo({ top: 0, behavior: glide() });
     } else if (name === 'content') {
       e.preventDefault();
       $(`.page[data-page="${current}"] h1`).focus();
     }
-  });
-
-  /* ---------- small screen navigation ---------- */
-  const toggle = $('.nav-toggle');
-  const header = $('.site-header');
-  function closeNav() {
-    header.classList.remove('nav-open');
-    toggle.setAttribute('aria-expanded', 'false');
-  }
-  toggle.addEventListener('click', () => {
-    const open = !header.classList.contains('nav-open');
-    header.classList.toggle('nav-open', open);
-    toggle.setAttribute('aria-expanded', String(open));
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeNav();
   });
 
   /* ---------- drawing loop ---------- */
@@ -191,7 +257,9 @@
     const raw = (now - last) / 1000;
     last = now;
     const host = canvas.parentElement;
-    if (document.hidden || !host || onScreen.get(host) === false) return;
+    if (document.hidden || !host) return;
+    const visible = sheet.contains(host) ? sheet.open : onScreen.get(host) !== false && !sheet.open;
+    if (!visible) return;
     /* lower the resolution on devices that cannot keep up */
     if (raw < 0.5) {
       counted++;
@@ -236,24 +304,22 @@
     });
   });
 
-  /* ---------- scroll driven pages ---------- */
+  /* ---------- scroll driven pages (wide screens) ---------- */
   const middle = (el) => {
     const r = el.getBoundingClientRect();
     return r.top + window.scrollY + r.height / 2;
   };
-  /* the height at which a block counts as being read; on phones the 3D window
-     covers the top of the screen, so use the middle of what is left below it */
-  const readingLine = () => {
-    if (!narrow.matches) return window.scrollY + window.innerHeight * 0.52;
-    const column = $('.page:not([hidden]) .stage-col');
-    const covered = column ? (parseFloat(getComputedStyle(column).top) || 0) + column.offsetHeight : 0;
-    return window.scrollY + (Math.min(covered, window.innerHeight * 0.7) + window.innerHeight) / 2;
-  };
+  const readingLine = () => window.scrollY + window.innerHeight * 0.52;
 
   function onScroll(snap) {
     header.classList.toggle('is-scrolled', window.scrollY > 8);
     if (!scene) return;
     if (current === 'home') {
+      /* on phones the cup stays put and the steps carry pictures instead */
+      if (narrow.matches) {
+        scene.setProgress(0);
+        return;
+      }
       const marks = [$('.hero-copy'), ...$$('.page[data-page="home"] .step')].map(middle);
       const line = readingLine();
       let p = 0;
@@ -264,10 +330,13 @@
       scene.setProgress(p);
     }
     if (current === 'story') {
-      const steps = $$('.page[data-page="story"] .chapter');
+      if (narrow.matches) {
+        setStoryStep(storyStep, snap === true);
+        return;
+      }
       const line = readingLine();
       let best = 0, gap = Infinity;
-      steps.forEach((el, i) => {
+      chapters.forEach((el, i) => {
         const d = Math.abs(middle(el) - line);
         if (d < gap) {
           gap = d;
@@ -275,16 +344,13 @@
         }
       });
       if (window.scrollY < 4) best = 0;
-      scene.setStep(best, snap === true);
-      steps.forEach((el, i) => el.classList.toggle('is-active', i === best));
-      $('#story-label').textContent = steps[best].dataset.label;
+      setStoryStep(best, snap === true);
     }
   }
   window.addEventListener('scroll', () => onScroll(false), { passive: true });
   window.addEventListener('resize', () => onScroll(false));
 
   /* ---------- menu page ---------- */
-  const money = (n) => `${content.currency} ${n.toLocaleString('en-PK')}`;
   const cards = $('#cards');
   let chosen = 'flat-white';
   let group = 'hot';
@@ -296,6 +362,7 @@
       <button type="button" class="card" data-id="${item.id}" aria-pressed="false">
         <span class="card-inner">
           <span class="card-face card-front">
+            <img class="card-photo" src="img/menu-${item.id}.webp" alt="" width="600" height="600" loading="lazy">
             <span class="card-name">${item.name}</span>
             <span class="card-line">${item.line}</span>
             <span class="card-price">${money(item.price)}</span>
@@ -311,7 +378,7 @@
   });
 
   function choose(id, flip = true) {
-    const item = content.menu.find((m) => m.id === id);
+    const item = dish(id);
     chosen = id;
     $$('.card', cards).forEach((c) => {
       const on = c.dataset.id === id;
@@ -333,8 +400,12 @@
   cards.addEventListener('click', (e) => {
     const card = e.target.closest('.card');
     if (!card) return;
-    if (card.dataset.id === chosen) card.classList.toggle('is-flipped');
-    else choose(card.dataset.id);
+    const id = card.dataset.id;
+    if (narrow.matches) {
+      choose(id, false);
+      openSheet(id);
+    } else if (id === chosen) card.classList.toggle('is-flipped');
+    else choose(id);
   });
   $$('[data-tab]').forEach((t) =>
     t.addEventListener('click', () => {
@@ -342,11 +413,80 @@
       pickGroup(t.dataset.tab);
       choose(content.menu.find((m) => m.group === group).id, false);
     }));
+  $('#favourites').addEventListener('click', (e) => {
+    const link = e.target.closest('[data-item]');
+    if (!link) return;
+    const item = dish(link.dataset.item);
+    pickGroup(item.group);
+    choose(item.id, false);
+    wanted = item.id;
+  });
   setups.menu = (s) => s.select(chosen, true);
   pickGroup('hot');
   choose(chosen, false);
 
+  /* ---------- the 3D sheet on phones ---------- */
+  const sheet = $('#sheet');
+  const sheetHost = $('.stage-canvas', sheet);
+  let pushed = false;
+
+  function openSheet(id) {
+    const item = dish(id);
+    $('#sheet-name').textContent = item.name;
+    $('#sheet-price').textContent = money(item.price);
+    $('#sheet-note').textContent = item.note;
+    if (!sheet.open) {
+      sheet.showModal();
+      document.documentElement.classList.add('sheet-open');
+      /* so that the phone's back button closes the sheet */
+      window.history.pushState({ sheet: true }, '');
+      pushed = true;
+    }
+    if (scene && current === 'menu') {
+      sheetHost.appendChild(canvas);
+      scene.enter();
+      scene.select(id);
+      draw(0.001);
+    }
+  }
+  sheet.addEventListener('close', () => {
+    document.documentElement.classList.remove('sheet-open');
+    if (current === 'menu') $('.page[data-page="menu"] .stage-canvas').appendChild(canvas);
+    if (pushed) {
+      pushed = false;
+      window.history.back();
+    }
+  });
+  $('#sheet-close').addEventListener('click', () => sheet.close());
+  sheet.addEventListener('click', (e) => {
+    if (e.target === sheet) sheet.close();
+  });
+  window.addEventListener('popstate', () => {
+    if (!sheet.open) return;
+    pushed = false;
+    sheet.close();
+  });
+
   /* ---------- story page ---------- */
+  const chapters = $$('.page[data-page="story"] .chapter');
+  const stepTabs = $$('.step-tabs button');
+  let storyStep = 0;
+  function setStoryStep(i, snap) {
+    storyStep = i;
+    if (scenes.story) scenes.story.setStep(i, snap === true);
+    chapters.forEach((el, n) => el.classList.toggle('is-active', n === i));
+    stepTabs.forEach((b, n) => b.setAttribute('aria-pressed', String(n === i)));
+    $('#story-label').textContent = chapters[i].dataset.label;
+  }
+  stepTabs.forEach((b) => b.addEventListener('click', () => setStoryStep(Number(b.dataset.step))));
+  $$('.next-step').forEach((b) =>
+    b.addEventListener('click', () => {
+      setStoryStep(Number(b.dataset.step));
+      const top = $('.journey .stage-col').getBoundingClientRect().top + window.scrollY - header.offsetHeight - 4;
+      window.scrollTo({ top, behavior: glide() });
+      stepTabs[storyStep].focus({ preventScroll: true });
+    }));
+
   const slider = $('#roast');
   function temperature(v) {
     const c = content.roastCurve;
@@ -399,13 +539,19 @@
     $('.page[data-page="gallery"] .stage').classList.toggle('is-close', name !== 'all');
     if (scenes.gallery) scenes.gallery.setSpot(name);
   }
+  function setEvening(on) {
+    evening = on;
+    $$('[data-light]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.light === 'evening') === on)));
+    $('.page[data-page="gallery"] .stage').classList.toggle('is-evening', on);
+    if (scenes.gallery) scenes.gallery.setEvening(on);
+  }
   $$('[data-spot]').forEach((b) => b.addEventListener('click', () => setSpot(b.dataset.spot)));
-  $$('[data-light]').forEach((b) =>
+  $$('[data-light]').forEach((b) => b.addEventListener('click', () => setEvening(b.dataset.light === 'evening')));
+  $$('[data-goto]').forEach((b) =>
     b.addEventListener('click', () => {
-      evening = b.dataset.light === 'evening';
-      $$('[data-light]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-      $('.page[data-page="gallery"] .stage').classList.toggle('is-evening', evening);
-      if (scenes.gallery) scenes.gallery.setEvening(evening);
+      setEvening(b.dataset.time === 'evening');
+      setSpot(b.dataset.goto);
+      window.scrollTo({ top: 0, behavior: glide() });
     }));
   setups.gallery = (s) => {
     s.setSpot(spot, true);
@@ -504,6 +650,10 @@
   });
 
   /* ---------- start ---------- */
+  narrow.addEventListener('change', () => {
+    if (sheet.open) sheet.close();
+    show(current);
+  });
   show(fromHash() || 'home');
   requestAnimationFrame(loop);
   SJ.debug = { scenes, draw, get current() { return current; } };

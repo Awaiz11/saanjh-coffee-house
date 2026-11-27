@@ -116,11 +116,13 @@
       const i = clamp(Math.floor(shown), 0, keys.length - 2);
       const f = ease.inOut(smooth(0.12, 0.88, shown - i));
       const a = keys[i], b = keys[i + 1];
+      /* wide, short windows (phones) need headroom so no bean is cut off */
+      const room = 1 + clamp(((sc.aspect || 1) - 1.02) * 0.9, 0, 0.14);
       sc.camera.set({
         target: V.lerp(a.target, b.target, f),
         yaw: lerp(a.yaw, b.yaw, f),
         pitch: lerp(a.pitch, b.pitch, f),
-        radius: lerp(a.radius, b.radius, f),
+        radius: lerp(a.radius, b.radius, f) * room,
         width: lerp(a.width, b.width, f),
       });
 
